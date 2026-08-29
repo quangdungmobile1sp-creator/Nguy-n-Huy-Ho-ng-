@@ -1,0 +1,211 @@
+  Xuc_xac_2: d.Xuc_xac_2,
+                    Xuc_xac_3: d.Xuc_xac_3
+                })).sort((a, b) => a.Phien - b.Phien);
+
+                historyData = data;
+                const results = data.map(d => d.Ket_qua);
+                const last = data[data.length - 1];
+
+                updateMiniChart(data);
+
+                if (last.Phien > lastPhien || manual) {
+                    lastPhien = last.Phien;
+
+                    const pred = s7AI.predict(data);
+                    if (!pred) throw new Error("Không thể dự đoán");
+
+                    checkWL(last.Phien, last.Ket_qua);
+                    localStorage.setItem("tx_lastPred", JSON.stringify({
+                        phien: last.Phien + 1,
+                        prediction: pred.prediction
+                    }));
+
+                    predictionHistory.push({
+                        phien: last.Phien,
+                        prediction: pred.prediction,
+                        actual: last.Ket_qua,
+                        correct: pred.prediction === last.Ket_qua,
+                        confidence: pred.confidence,
+                        cau: pred.cauName
+                    });
+                    if (predictionHistory.length > 200) predictionHistory.shift();
+
+                    $("nextPhien").textContent = last.Phien + 1;
+                    const pEl = $("pred");
+                    pEl.textContent = pred.prediction;
+                    pEl.className = "big-result " + (pred.prediction === "Tài" ? "tai" : "xiu");
+
+                    $("conf").textContent = (pred.confidence * 100).toFixed(1) + "%";
+                    const bar = $("bar");
+                    bar.style.width = (pred.confidence * 100) + "%";
+                    bar.style.background = pred.prediction === "Tài" ?
+                        "linear-gradient(90deg,#f87171,#ef4444)" :
+                        "linear-gradient(90deg,#34d399,#10b981)";
+                    $("reason").textContent = `🎯 ${pred.cauName} • S7 Score: ${(pred.s7Score * 100).toFixed(0)}%`;
+
+                    const typeMap = {
+                        'bệt': 'bet',
+                        'zigzag': 'zigzag',
+                        '2-2': 'chan',
+                        '3-3': 'chan',
+                        'complex': 'complex',
+                        'cycle': 'zigzag',
+                        'trend': 'trend',
+                        's7': 's7'
+                    };
+                    const cauType = $("cauType");
+                    cauType.className = 'cau-type ' + (typeMap[pred.cauType] || 's7');
+                    cauType.textContent = `🏆 ${pred.cauName}`;
+
+                    const signalEl = $("signalStrength");
+                    let signal = 'medium';
+                    if (pred.confidence > 0.75) signal = 'strong';
+                    else if (pred.confidence < 0.6) signal = 'weak';
+                    signalEl.textContent = signal.toUpperCase();
+                    signalEl.className = 'signal ' + signal;
+
+                    $("d1").textContent = pred.dice.d1;
+                    $("d2").textContent = pred.dice.d2;
+                    $("d3").textContent = pred.dice.d3;
+                    $("tong").textContent = "Tổng ước lượng: " + pred.dice.tong;
+
+                    updateProbabilityMatrix(pred.prediction, pred.confidence, pred.dice);
+                    updateCauVisual(data, pred);
+
+                    $("currentCau").textContent = pred.cauName;
+                    $("cycle").textContent = pred.cycle;
+                    $("reliability").textContent = (pred.confidence * 100).toFixed(0) + "%";
+
+                    const recentTai = results.slice(-10).filter(x => x === 'Tài').length;
+                    $("recentTai").textContent = recentTai + '/10';
+                    $("recentXiu").textContent = (10 - recentTai) + '/10';
+
+                    if (predictionHistory.length > 5) {
+                        const recentCorrect = predictionHistory.slice(-20).filter(p => p.correct).length;
+                        const acc = (recentCorrect / Math.min(predictionHistory.length, 20)) * 100;
+                        $('accuracy').textContent = acc.toFixed(1) + '%';
+                    }
+
+                    const perf = s7AI.performance;
+                    $('deepAnalysis').innerHTML = `
+                        <div style="font-size:0.78rem;color:#f8fafc;">
+                            <h4 style="color:#fbbf24;font-size:0.85rem;">🏆 S7 AI Performance</h4>
+                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0;">
+                                <div>Tổng phiên: <b>${perf.total}</b></div>
+                                <div>Chính xác: <b>${perf.correct}</b></div>
+                                <div>Tỷ lệ: <b>${(perf.total > 0 ? (perf.correct/perf.total*100).toFixed(1) : 'N/A')}%</b></div>
+                                <div>Confidence: <b>${(pred.confidence * 100).toFixed(1)}%</b></div>
+                            </div>
+                            <hr style="border-color:#1e1e2a;margin:6px 0;">
+                            <h4 style="color:#fbbf24;font-size:0.8rem;">📊 Phân tích theo loại cầu</h4>
+                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:6px 0;font-size:0.7rem;">
+                                ${Object.entries(perf.byCau).map(([key, val]) => 
+                                    `<div>${key}: ${(val.correct/val.total*100).toFixed(0)}% (${val.total})</div>`
+                                ).join('')}
+                            </div>
+                            <hr style="border-color:#1e1e2a;margin:6px 0;">
+                            <div style="font-size:0.6rem;color:#94a3b8;">
+                                ⚡ S7 AI Pro v${S7_VERSION} • ${S7_AUTHOR}
+                            </div>
+                            <div style="font-size:0.55rem;color:#94a3b8;margin-top:4px;">
+                                📡 Active API: ${apiManager.getActiveSource()?.name || 'Unknown'}
+                            </div>
+                        </div>
+                    `;
+
+                    bubble.innerHTML =
+                        `🚀 ${pred.prediction}<br><span style="font-size:0.65rem;color:#94a3b8;">${pred.cauName} • ${(pred.confidence*100).toFixed(0)}%</span>`;
+
+                    result.classList.remove('hidden');
+                    dot.className = 'status-dot online';
+                    status.innerHTML =
+                        `<span class="status-dot online"></span> ✅ S7 Pro đã bám cầu phiên ${last.Phien} • Tự động`;
+                }
+            } catch (e) {
+                errBox.textContent = "⚠️ Lỗi S7: " + e.message;
+                errBox.style.display = 'block';
+                bubble.textContent = "❌ Lỗi kết nối S7";
+                dot.className = 'status-dot offline';
+                status.innerHTML = `<span class="status-dot offline"></span> ⚠️ Lỗi kết nối`;
+                console.error('S7 Error:', e);
+            } finally {
+                if (manual) {
+                    btn.disabled = false;
+                }
+                isRunning = false;
+            }
+        }
+
+        // ============================================================
+        //  ROBOT DRAG
+        // ============================================================
+        const robot = document.getElementById("robot");
+        let drag = false,
+            sx, sy, ox, oy;
+
+        function startDrag(e) {
+            drag = true;
+            const t = e.touches ? e.touches[0] : e;
+            sx = t.clientX;
+            sy = t.clientY;
+            const r = robot.getBoundingClientRect();
+            ox = r.left;
+            oy = r.top;
+            e.preventDefault();
+        }
+
+        function moveDrag(e) {
+            if (!drag) return;
+            const t = e.touches ? e.touches[0] : e;
+            robot.style.left = (ox + t.clientX - sx) + "px";
+            robot.style.top = (oy + t.clientY - sy) + "px";
+            robot.style.right = "auto";
+            robot.style.bottom = "auto";
+            robot.style.position = "fixed";
+        }
+
+        function endDrag() { drag = false; }
+
+        robot.addEventListener("touchstart", startDrag, { passive: false });
+        robot.addEventListener("mousedown", startDrag);
+        document.addEventListener("touchmove", moveDrag, { passive: false });
+        document.addEventListener("mousemove", moveDrag);
+        document.addEventListener("touchend", endDrag);
+        document.addEventListener("mouseup", endDrag);
+
+        // ============================================================
+        //  AUTO UPDATE
+        // ============================================================
+        function startAutoUpdate() {
+            if (intervalId) clearInterval(intervalId);
+            intervalId = setInterval(() => run(false), 8000);
+        }
+
+        // ============================================================
+        //  INIT
+        // ============================================================
+        window.addEventListener("load", () => {
+            loadWL();
+            setTimeout(() => testAllAPIs(), 1000);
+            run(true);
+            startAutoUpdate();
+            
+            // HIỂN THỊ ROBOT NGAY KHI LOAD
+            const robotEl = document.getElementById("robot");
+            robotEl.style.display = "block !important";
+            robotEl.style.visibility = "visible";
+            robotEl.style.opacity = "1";
+            
+            // Hiển thị bubble chào mừng
+            const bubble = document.getElementById("bubble");
+            bubble.textContent = "🤖 S7 Pro đã sẵn sàng!";
+            bubble.classList.add("show");
+            setTimeout(() => bubble.classList.remove("show"), 2000);
+        });
+
+        console.log(`🏆 NGUYỄN HUY HOÀNG S7 AI PRO v${S7_VERSION} LOADED!`);
+        console.log(`🤖 Robot đã hiển thị ở góc phải dưới màn hình`);
+        console.log(`🎮 Click "Vào Game Sunwin" để mở game`);
+    </script>
+</body>
+</html>
